@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { pb } from "./pb";
-import { RECURRING_DEADLINE_DOW, RECURRING_DEADLINE_TIME, isRecurringHoldActive } from "./constants";
-import { Timer, CheckCircle, Close, Ban, Calendar, ChevronLeft, ChevronRight, Save, Repeat, Settings, Phone, Check, Sun, MessageCircle, Laptop, AlertTriangle, Trash, Refresh } from "./ui/icons";
+import { RECURRING_DEADLINE_DOW, RECURRING_DEADLINE_TIME, isRecurringHoldActive, recurringDeadline } from "./constants";
+import { Timer, CheckCircle, Close, Ban, Calendar, ChevronLeft, ChevronRight, Save, Repeat, Settings, Phone, Check, Sun, MessageCircle, Laptop, AlertTriangle, Trash, Refresh, Lock } from "./ui/icons";
 import { SearchInput, ShowMoreButton, ConfirmModal, SkeletonList } from "./ui/kit";
 import { useIsDesktop } from "./ui/responsive";
 import { toast } from "./ui/toast";
@@ -704,6 +704,19 @@ function RecurringSlotsSettings({ onClose }) {
 // ── Treniruočių kalendorius (admin) ───────────────────────────────────────────
 // Rodo mėnesio tinklelį — dienos su patvirtintomis treniruotėmis pažymėtos,
 // paspaudus dieną matoma visų tos dienos treniruočių (klientų) apžvalga.
+// Kiek laiko liko iki įprasto (pastovaus) laiko patvirtinimo termino —
+// trumpas, žmogui skaitomas tekstas ("liko 2 d. 5 val." ir pan.).
+function formatTimeLeft(deadline) {
+  const ms = deadline.getTime() - Date.now();
+  if (ms <= 0) return "terminas baigėsi";
+  const totalHours = Math.floor(ms / 3600000);
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  if (days > 0) return `liko ${days} d. ${hours} val.`;
+  if (totalHours > 0) return `liko ${totalHours} val.`;
+  return `liko ${Math.max(1, Math.floor(ms / 60000))} min.`;
+}
+
 function TrainerCalendar({ bookings, clients, onClose, onOpenClient }) {
   const isDesktop = useIsDesktop();
   const [calMonth, setCalMonth] = useState({ y: new Date().getFullYear(), m: new Date().getMonth() });
@@ -767,12 +780,21 @@ function TrainerCalendar({ bookings, clients, onClose, onOpenClient }) {
         .filter(s => !takenStarts.has(s.start) && !isSlotBlocked(selectedDate, s.start, s.end) && !heldByRecurring(selectedDate, s.start))
     : [];
 
-  // Vieninga dienos laiko juosta — rezervacijos ir laisvi laikai sumaišyti
-  // chronologine tvarka, kad laisvi tarpai matytųsi TARP užimtų laikų, o ne
-  // atskirame bloke po jų.
+  // "Užmigdyti" (rezervuoti, bet dar nepatvirtinti) įprasti laikai — laikas
+  // priklauso konkrečiam klientui iki termino (ketvirtadienio 23:59), po jo
+  // atsirakina visiems. Kitaip šis laikas tiesiog "dingsta" iš dienos vaizdo
+  // (nei laisvas, nei rezervacija), ir nematyti, kodėl jo negalima pasiūlyti.
+  const heldSlots = (selectedDate && !vacation)
+    ? recurringSlots
+        .filter(r => r.day_of_week === dowOf(selectedDate) && heldByRecurring(selectedDate, r.start_time))
+    : [];
+
+  // Vieninga dienos laiko juosta — rezervacijos, laisvi ir užmigdyti laikai
+  // sumaišyti chronologine tvarka, kad viskas matytųsi vienoje vietoje.
   const dayTimeline = [
     ...dayBookings.map(b => ({ type:"booking", start:b.start_time, end:b.end_time, booking:b })),
     ...freeSlots.map(s => ({ type:"free", start:s.start, end:s.end })),
+    ...heldSlots.map(r => ({ type:"held", start:r.start_time, end:r.end_time, held:r })),
   ].sort((a,b)=>timeToMin(a.start)-timeToMin(b.start));
 
   return (
@@ -804,16 +826,19 @@ function TrainerCalendar({ bookings, clients, onClose, onOpenClient }) {
               const isSel = selectedDate===ds;
               const isToday = ds===today;
               const isPast = ds<today;
+              const isVacationDay = exceptions.some(ex => ex.all_day && ds >= ex.date && ds <= (ex.end_date||ex.date));
+              const hasHold = !isPast && !isVacationDay && recurringSlots.some(r => r.day_of_week === dowOf(ds) && heldByRecurring(ds, r.start_time));
               return (
                 <button key={d} onClick={()=>setSelectedDate(ds)} style={{
                   aspectRatio:"1", borderRadius:8,
-                  border: isSel ? "2px solid rgba(255,255,255,0.9)" : isToday ? "1.5px solid rgba(255,255,255,0.5)" : "none",
-                  background: isSel ? "rgba(255,255,255,0.25)" : count>0 ? "rgba(46,204,113,0.3)" : "transparent",
-                  color: count>0 ? "#fff" : isPast ? "rgba(255,255,255,0.15)" : "rgba(255,255,255,0.4)",
+                  border: isSel ? "2px solid rgba(255,255,255,0.9)" : isToday ? "1.5px solid rgba(255,255,255,0.5)" : isVacationDay ? "1.5px dashed rgba(255,100,100,0.45)" : "none",
+                  background: isSel ? "rgba(255,255,255,0.25)" : count>0 ? "rgba(46,204,113,0.3)" : isVacationDay ? "rgba(255,100,100,0.08)" : "transparent",
+                  color: count>0 ? "#fff" : isPast ? "rgba(255,255,255,0.15)" : isVacationDay ? "rgba(255,160,160,0.6)" : "rgba(255,255,255,0.4)",
                   fontWeight: count>0?700:400, fontSize:12, cursor:"pointer", fontFamily:"inherit", position:"relative",
                 }}>
                   {d}
                   {count>0 && <span style={{position:"absolute",bottom:1,left:"50%",transform:"translateX(-50%)",fontSize:8,fontWeight:800,color:"#2ECC71",background:"rgba(0,0,0,0.4)",borderRadius:6,padding:"0 3px",lineHeight:1.4}}>{count}</span>}
+                  {hasHold && <Lock size={8} color="#C4B8FF" style={{position:"absolute",top:2,right:2}} />}
                 </button>
               );
             })}
@@ -836,6 +861,14 @@ function TrainerCalendar({ bookings, clients, onClose, onOpenClient }) {
                 <div key={"free-"+i} style={{background:"rgba(127,255,176,0.06)",border:"1px dashed rgba(127,255,176,0.3)",borderRadius:12,padding:"9px 14px",marginBottom:8,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
                   <span style={{fontSize:12,fontWeight:700,color:"rgba(127,255,176,0.85)"}}>Laisva</span>
                   <span style={{fontSize:12,fontWeight:700,color:"rgba(127,255,176,0.85)",display:"flex",alignItems:"center",gap:4}}><Timer size={12} />{item.start}–{item.end}</span>
+                </div>
+              ) : item.type==="held" ? (
+                <div key={"held-"+i} style={{background:"rgba(140,120,255,0.1)",border:"1px solid rgba(140,120,255,0.3)",borderRadius:12,padding:"10px 14px",marginBottom:8,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                  <div>
+                    <p style={{fontSize:13,fontWeight:700,color:"#C4B8FF",margin:"0 0 2px",display:"flex",alignItems:"center",gap:5}}><Lock size={11} />{clients[item.held.client_id]?.name || "Nežinomas klientas"}</p>
+                    <p style={{fontSize:10,fontWeight:700,color:"rgba(196,184,255,0.7)",margin:0}}>Įprastas laikas · {formatTimeLeft(recurringDeadline(selectedDate))}</p>
+                  </div>
+                  <span style={{fontSize:12,fontWeight:700,color:"#C4B8FF",display:"flex",alignItems:"center",gap:4,flexShrink:0}}><Timer size={12} />{item.start}–{item.end}</span>
                 </div>
               ) : (
                 <div key={item.booking.id} style={{background: item.booking.status==="pending" ? "rgba(255,200,0,0.08)" : "rgba(255,255,255,0.08)", border: item.booking.status==="pending" ? "1px solid rgba(255,200,0,0.25)" : "none", borderRadius:12, padding:"10px 14px",marginBottom:8,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
