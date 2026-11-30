@@ -1014,7 +1014,6 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
       <div style={{background:"rgba(0,0,0,0.2)",borderBottom:"1px solid rgba(255,255,255,0.1)",paddingTop:isDesktop?"20px":"max(env(safe-area-inset-top), 20px)", paddingLeft:"20px", paddingRight:"20px", paddingBottom:"16px",display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",position:"sticky",top:0,zIndex:10}}>
         <button onClick={onClose} style={{background:"rgba(255,255,255,0.1)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:12,padding:"8px 14px",color:"#fff",fontSize:14,cursor:"pointer",display:"flex",alignItems:"center",gap:5}}><ChevronLeft size={14} />Atgal</button>
         <h1 style={{fontSize:15,fontWeight:700,color:"#fff",margin:0,flex:1,display:"flex",alignItems:"center",gap:6}}><Calendar size={15} />Rezervacijos</h1>
-        <button onClick={()=>setView("calendar")} style={{background:"rgba(255,255,255,0.08)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:12,padding:"8px 12px",color:"#fff",fontSize:12,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",gap:5}}><Calendar size={12} />Kalendorius</button>
         <button onClick={()=>setView("recurring")} style={{background:"rgba(255,255,255,0.08)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:12,padding:"8px 12px",color:"#fff",fontSize:12,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",gap:5}}><Repeat size={12} />Įprasti</button>
         <button onClick={()=>setView("schedule")} style={{background:"rgba(255,255,255,0.08)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:12,padding:"8px 12px",color:"#fff",fontSize:12,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",gap:5}}><Settings size={12} />Darbo laikas</button>
       </div>
@@ -1047,16 +1046,19 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
             <button onClick={()=>setActionError("")} style={{background:"none",border:"none",color:"#FFB3B3",cursor:"pointer",padding:0,flexShrink:0}}><Close size={12} /></button>
           </div>
         )}
-        {/* Filtrai */}
+        {/* Filtrai — "Patvirtintos" veda ne į sąrašą, o į kalendorių (žr.
+            žemiau), kad treneris savo sportuojančių klientų užimtumą matytų
+            iš karto kartu su savo darbo laiku ir atostogomis, o ne tektų
+            atskirai eiti į kitą ekraną ir vėl ieškoti. */}
         <div style={{display:"flex",gap:6,marginBottom:16}}>
           {[{k:"pending",l:"Laukia"},{k:"approved",l:"Patvirtintos"},{k:"rejected",l:"Atmestos"},{k:"cancelled",l:"Atšauktos"},{k:"all",l:"Visos"}].map(f=>(
-            <button key={f.k} onClick={()=>{setFilter(f.k);setVisibleCount(8);}} style={{flex:1,padding:"8px 4px",borderRadius:12,border:"none",background:filter===f.k?"#AD1457":"rgba(255,255,255,0.1)",color:"#fff",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>
-              {f.l}{f.k!=="all"&&<span style={{marginLeft:4,opacity:0.7}}>({bookings.filter(b=>b.status===f.k).length})</span>}
+            <button key={f.k} onClick={()=>{ if (f.k==="approved") setView("calendar"); else { setFilter(f.k); setVisibleCount(8); } }} style={{flex:1,padding:"8px 4px",borderRadius:12,border:"none",background:filter===f.k?"#AD1457":"rgba(255,255,255,0.1)",color:"#fff",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:3}}>
+              {f.k==="approved" && <Calendar size={10} />}{f.l}{f.k!=="all"&&<span style={{marginLeft:2,opacity:0.7}}>({bookings.filter(b=>b.status===f.k).length})</span>}
             </button>
           ))}
         </div>
 
-        {filter==="approved" && bookings.some(b => b.status==="approved" && !b.added_to_calendar) && (
+        {filter==="all" && bookings.some(b => b.status==="approved" && !b.added_to_calendar) && (
           <button onClick={handleMarkAllAdded} style={{width:"100%",padding:"10px",marginBottom:12,borderRadius:12,border:"1.5px dashed rgba(127,255,176,0.35)",background:"rgba(127,255,176,0.06)",color:"#7FFFB0",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:6}}>
             <CheckCircle size={13} />Jau anksčiau pridėjau visas rankiniu būdu — pažymėti visas kaip pridėtas
           </button>
