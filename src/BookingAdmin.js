@@ -701,6 +701,25 @@ function RecurringSlotsSettings({ onClose }) {
   );
 }
 
+// Bendras skirtukų juostos komponentas — naudojamas ir kalendoriuje (kuris
+// dabar yra numatytasis rezervacijų langas), ir sąraše. "Kalendorius" grąžina
+// į pagrindinį vaizdą, likusieji perjungia į sąrašą su atitinkamu filtru.
+// "Laukia" ir "Patvirtintos" čia nebėra, nes abu statusai pilnai matomi ir
+// valdomi tiesiai kalendoriuje (mėnesio tinklelyje ir dienos juostoje).
+function FilterTabs({ active, bookings, onSelect }) {
+  const tabs = [{k:"calendar",l:"Kalendorius"},{k:"rejected",l:"Atmestos"},{k:"cancelled",l:"Atšauktos"},{k:"all",l:"Visos"}];
+  return (
+    <div style={{display:"flex",gap:6,marginBottom:16}}>
+      {tabs.map(f=>(
+        <button key={f.k} onClick={()=>onSelect(f.k)} style={{flex:1,padding:"8px 4px",borderRadius:12,border:"none",background:active===f.k?"#AD1457":"rgba(255,255,255,0.1)",color:"#fff",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:3}}>
+          {f.k==="calendar" && <Calendar size={10} />}{f.l}
+          {f.k!=="all" && f.k!=="calendar" && <span style={{marginLeft:2,opacity:0.7}}>({bookings.filter(b=>b.status===f.k).length})</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // ── Treniruočių kalendorius (admin) ───────────────────────────────────────────
 // Rodo mėnesio tinklelį — dienos su patvirtintomis treniruotėmis pažymėtos,
 // paspaudus dieną matoma visų tos dienos treniruočių (klientų) apžvalga.
@@ -717,7 +736,7 @@ function formatTimeLeft(deadline) {
   return `liko ${Math.max(1, Math.floor(ms / 60000))} min.`;
 }
 
-function TrainerCalendar({ bookings, clients, onClose, onOpenClient, onApprove, onReload }) {
+function TrainerCalendar({ bookings, clients, onClose, onOpenClient, onApprove, onReload, onTabSelect, onOpenRecurring, onOpenSchedule }) {
   const isDesktop = useIsDesktop();
   const [calMonth, setCalMonth] = useState({ y: new Date().getFullYear(), m: new Date().getMonth() });
   const [selectedDate, setSelectedDate] = useState(null);
@@ -739,10 +758,13 @@ function TrainerCalendar({ bookings, clients, onClose, onOpenClient, onApprove, 
   const firstDay = new Date(calMonth.y, calMonth.m, 1).getDay();
   const offset = firstDay===0 ? 6 : firstDay-1;
 
-  const approvedByDate = {};
+  // Mėnesio tinklelyje skaičiuojamos IR patvirtintos, IR laukiančios
+  // rezervacijos — kad laukiančios matytųsi iš karto, nepasirinkus
+  // konkrečios dienos (atskiro "Laukia" skirtuko daugiau nėra).
+  const bookingsByDate = {};
   bookings.forEach(b => {
-    if (b.status !== "approved") return;
-    (approvedByDate[b.date] ||= []).push(b);
+    if (b.status !== "approved" && b.status !== "pending") return;
+    (bookingsByDate[b.date] ||= []).push(b);
   });
 
   // Visos tos dienos rezervacijos (patvirtintos ir laukiančios — abi užima
@@ -800,12 +822,15 @@ function TrainerCalendar({ bookings, clients, onClose, onOpenClient, onApprove, 
 
   return (
     <div style={{position:isDesktop?"absolute":"fixed",inset:0,zIndex:500,background:"linear-gradient(160deg,#2d0a1a 0%,#6D1B3B 40%,#AD1457 100%)",overflowY:"auto",overscrollBehavior:"contain",WebkitOverflowScrolling:"touch",paddingBottom:80,fontFamily:"-apple-system,sans-serif"}}>
-      <div style={{background:"rgba(0,0,0,0.2)",borderBottom:"1px solid rgba(255,255,255,0.1)",paddingTop:isDesktop?"20px":"max(env(safe-area-inset-top), 20px)", paddingLeft:"20px", paddingRight:"20px", paddingBottom:"16px",display:"flex",alignItems:"center",gap:12,position:"sticky",top:0,zIndex:10}}>
+      <div style={{background:"rgba(0,0,0,0.2)",borderBottom:"1px solid rgba(255,255,255,0.1)",paddingTop:isDesktop?"20px":"max(env(safe-area-inset-top), 20px)", paddingLeft:"20px", paddingRight:"20px", paddingBottom:"16px",display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",position:"sticky",top:0,zIndex:10}}>
         <button onClick={onClose} style={{background:"rgba(255,255,255,0.1)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:12,padding:"8px 14px",color:"#fff",fontSize:14,cursor:"pointer",display:"flex",alignItems:"center",gap:5}}><ChevronLeft size={14} />Atgal</button>
-        <h1 style={{fontSize:15,fontWeight:700,color:"#fff",margin:0,display:"flex",alignItems:"center",gap:6}}><Calendar size={15} />Treniruočių kalendorius</h1>
+        <h1 style={{fontSize:15,fontWeight:700,color:"#fff",margin:0,flex:1,display:"flex",alignItems:"center",gap:6}}><Calendar size={15} />Rezervacijos</h1>
+        <button onClick={onOpenRecurring} style={{background:"rgba(255,255,255,0.08)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:12,padding:"8px 12px",color:"#fff",fontSize:12,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",gap:5}}><Repeat size={12} />Įprasti</button>
+        <button onClick={onOpenSchedule} style={{background:"rgba(255,255,255,0.08)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:12,padding:"8px 12px",color:"#fff",fontSize:12,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",gap:5}}><Settings size={12} />Darbo laikas</button>
       </div>
 
       <div style={{maxWidth:480,margin:"0 auto",padding:16}}>
+        <FilterTabs active="calendar" bookings={bookings} onSelect={onTabSelect} />
         <div style={{background:"rgba(0,0,0,0.2)",borderRadius:16,padding:16,marginBottom:16}}>
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
             <button onClick={()=>setCalMonth(p=>{ const d=new Date(p.y,p.m-1,1); return{y:d.getFullYear(),m:d.getMonth()}; })}
@@ -822,8 +847,9 @@ function TrainerCalendar({ bookings, clients, onClose, onOpenClient, onApprove, 
             {Array(daysInMonth).fill(null).map((_,i)=>{
               const d=i+1;
               const ds=`${calMonth.y}-${String(calMonth.m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
-              const dayBk = approvedByDate[ds] || [];
+              const dayBk = bookingsByDate[ds] || [];
               const count = dayBk.length;
+              const hasPending = dayBk.some(b => b.status === "pending");
               const isSel = selectedDate===ds;
               const isToday = ds===today;
               const isPast = ds<today;
@@ -833,12 +859,12 @@ function TrainerCalendar({ bookings, clients, onClose, onOpenClient, onApprove, 
                 <button key={d} onClick={()=>setSelectedDate(ds)} style={{
                   aspectRatio:"1", borderRadius:8,
                   border: isSel ? "2px solid rgba(255,255,255,0.9)" : isToday ? "1.5px solid rgba(255,255,255,0.5)" : isVacationDay ? "1.5px dashed rgba(255,100,100,0.45)" : "none",
-                  background: isSel ? "rgba(255,255,255,0.25)" : count>0 ? "rgba(46,204,113,0.3)" : isVacationDay ? "rgba(255,100,100,0.08)" : "transparent",
+                  background: isSel ? "rgba(255,255,255,0.25)" : count>0 ? (hasPending ? "rgba(255,200,0,0.25)" : "rgba(46,204,113,0.3)") : isVacationDay ? "rgba(255,100,100,0.08)" : "transparent",
                   color: count>0 ? "#fff" : isPast ? "rgba(255,255,255,0.15)" : isVacationDay ? "rgba(255,160,160,0.6)" : "rgba(255,255,255,0.4)",
                   fontWeight: count>0?700:400, fontSize:12, cursor:"pointer", fontFamily:"inherit", position:"relative",
                 }}>
                   {d}
-                  {count>0 && <span style={{position:"absolute",bottom:1,left:"50%",transform:"translateX(-50%)",fontSize:8,fontWeight:800,color:"#2ECC71",background:"rgba(0,0,0,0.4)",borderRadius:6,padding:"0 3px",lineHeight:1.4}}>{count}</span>}
+                  {count>0 && <span style={{position:"absolute",bottom:1,left:"50%",transform:"translateX(-50%)",fontSize:8,fontWeight:800,color:hasPending?"#FFD700":"#2ECC71",background:"rgba(0,0,0,0.4)",borderRadius:6,padding:"0 3px",lineHeight:1.4}}>{count}</span>}
                   {hasHold && <Lock size={8} color="#C4B8FF" style={{position:"absolute",top:2,right:2}} />}
                 </button>
               );
@@ -924,11 +950,11 @@ function TrainerCalendar({ bookings, clients, onClose, onOpenClient, onApprove, 
 // ── Rezervacijų sąrašas (admin) ───────────────────────────────────────────────
 export default function BookingAdmin({ onClose, onOpenClient }) {
   const isDesktop = useIsDesktop();
-  const [view, setView]           = useState("list"); // list | schedule | recurring | calendar
+  const [view, setView]           = useState("calendar"); // calendar | list | schedule | recurring
   const [bookings, setBookings]   = useState([]);
   const [clients, setClients]     = useState({});
   const [loading, setLoading]     = useState(true);
-  const [filter, setFilter]       = useState("pending");
+  const [filter, setFilter]       = useState("all");
   const [search, setSearch]       = useState("");
   const [visibleCount, setVisibleCount] = useState(8);
   const [showPast, setShowPast]   = useState(false);
@@ -1054,9 +1080,19 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
     setConfirmDeleteAllPast(null);
   }
 
-  if (view === "schedule") return <ScheduleSettings onClose={()=>setView("list")} />;
-  if (view === "recurring") return <RecurringSlotsSettings onClose={()=>setView("list")} />;
-  if (view === "calendar") return <TrainerCalendar bookings={bookings} clients={clients} onClose={()=>setView("list")} onOpenClient={onOpenClient} onApprove={handleApprove} onReload={load} />;
+  // Kalendorius dabar yra numatytasis ("namų") rezervacijų vaizdas —
+  // skirtukai (žr. FilterTabs) veda į filtruotą sąrašą, o sąrašo "Atgal"
+  // grąžina atgal į kalendorių. Tik pats kalendoriaus "Atgal" iš tikrųjų
+  // uždaro visą rezervacijų ekraną (žr. onClose={onClose} žemiau).
+  function handleTabSelect(k) {
+    if (k === "calendar") { setView("calendar"); }
+    else { setFilter(k); setView("list"); setVisibleCount(8); }
+  }
+
+  if (view === "schedule") return <ScheduleSettings onClose={()=>setView("calendar")} />;
+  if (view === "recurring") return <RecurringSlotsSettings onClose={()=>setView("calendar")} />;
+  if (view === "calendar") return <TrainerCalendar bookings={bookings} clients={clients} onClose={onClose} onOpenClient={onOpenClient} onApprove={handleApprove} onReload={load}
+    onTabSelect={handleTabSelect} onOpenRecurring={()=>setView("recurring")} onOpenSchedule={()=>setView("schedule")} />;
 
   const today = todayStr();
   const statusFiltered = bookings.filter(b => filter==="all" || b.status===filter);
@@ -1071,7 +1107,7 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
         <Refresh size={18} color="rgba(255,255,255,0.6)" style={{ marginBottom:8, animation: (pullRefreshing || pull >= 70) ? "spin 0.7s linear infinite" : "none", opacity: Math.min(1, pull / 70) }} />
       </div>
       <div style={{background:"rgba(0,0,0,0.2)",borderBottom:"1px solid rgba(255,255,255,0.1)",paddingTop:isDesktop?"20px":"max(env(safe-area-inset-top), 20px)", paddingLeft:"20px", paddingRight:"20px", paddingBottom:"16px",display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",position:"sticky",top:0,zIndex:10}}>
-        <button onClick={onClose} style={{background:"rgba(255,255,255,0.1)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:12,padding:"8px 14px",color:"#fff",fontSize:14,cursor:"pointer",display:"flex",alignItems:"center",gap:5}}><ChevronLeft size={14} />Atgal</button>
+        <button onClick={()=>setView("calendar")} style={{background:"rgba(255,255,255,0.1)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:12,padding:"8px 14px",color:"#fff",fontSize:14,cursor:"pointer",display:"flex",alignItems:"center",gap:5}}><ChevronLeft size={14} />Atgal</button>
         <h1 style={{fontSize:15,fontWeight:700,color:"#fff",margin:0,flex:1,display:"flex",alignItems:"center",gap:6}}><Calendar size={15} />Rezervacijos</h1>
         <button onClick={()=>setView("recurring")} style={{background:"rgba(255,255,255,0.08)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:12,padding:"8px 12px",color:"#fff",fontSize:12,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",gap:5}}><Repeat size={12} />Įprasti</button>
         <button onClick={()=>setView("schedule")} style={{background:"rgba(255,255,255,0.08)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:12,padding:"8px 12px",color:"#fff",fontSize:12,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",gap:5}}><Settings size={12} />Darbo laikas</button>
@@ -1105,17 +1141,7 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
             <button onClick={()=>setActionError("")} style={{background:"none",border:"none",color:"#FFB3B3",cursor:"pointer",padding:0,flexShrink:0}}><Close size={12} /></button>
           </div>
         )}
-        {/* Filtrai — "Patvirtintos" veda ne į sąrašą, o į kalendorių (žr.
-            žemiau), kad treneris savo sportuojančių klientų užimtumą matytų
-            iš karto kartu su savo darbo laiku ir atostogomis, o ne tektų
-            atskirai eiti į kitą ekraną ir vėl ieškoti. */}
-        <div style={{display:"flex",gap:6,marginBottom:16}}>
-          {[{k:"pending",l:"Laukia"},{k:"approved",l:"Patvirtintos"},{k:"rejected",l:"Atmestos"},{k:"cancelled",l:"Atšauktos"},{k:"all",l:"Visos"}].map(f=>(
-            <button key={f.k} onClick={()=>{ if (f.k==="approved") setView("calendar"); else { setFilter(f.k); setVisibleCount(8); } }} style={{flex:1,padding:"8px 4px",borderRadius:12,border:"none",background:filter===f.k?"#AD1457":"rgba(255,255,255,0.1)",color:"#fff",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:3}}>
-              {f.k==="approved" && <Calendar size={10} />}{f.l}{f.k!=="all"&&<span style={{marginLeft:2,opacity:0.7}}>({bookings.filter(b=>b.status===f.k).length})</span>}
-            </button>
-          ))}
-        </div>
+        <FilterTabs active={filter} bookings={bookings} onSelect={handleTabSelect} />
 
         {filter==="all" && bookings.some(b => b.status==="approved" && !b.added_to_calendar) && (
           <button onClick={handleMarkAllAdded} style={{width:"100%",padding:"10px",marginBottom:12,borderRadius:12,border:"1.5px dashed rgba(127,255,176,0.35)",background:"rgba(127,255,176,0.06)",color:"#7FFFB0",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:6}}>
