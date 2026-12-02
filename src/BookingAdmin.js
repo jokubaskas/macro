@@ -55,7 +55,11 @@ function PendingBookingActions({ booking, clientName, onApprove, onDone }) {
   );
 }
 
-function AdminCancelButton({ booking, clientName, onCancelled }) {
+// compact — mažesnis, nuosaikesnis mygtuko stilius (naudojamas kalendoriuje,
+// kur daug veiksmų mygtukų vienoje vietoje — jie neturi atitraukti dėmesio
+// kaip pagrindinis akcentas). Išplėstoje (atidarytoje) formoje stilius
+// nesikeičia — ten dėmesio sutelkimas kaip tik naudingas.
+function AdminCancelButton({ booking, clientName, onCancelled, compact }) {
   const [open,   setOpen]   = useState(false);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
@@ -75,7 +79,11 @@ function AdminCancelButton({ booking, clientName, onCancelled }) {
     onCancelled();
   }
 
-  if (!open) return (
+  if (!open) return compact ? (
+    <button onClick={()=>setOpen(true)} style={{padding:"6px 10px",borderRadius:8,border:"1px solid rgba(255,150,100,0.25)",background:"rgba(255,255,255,0.04)",color:"rgba(255,153,102,0.85)",fontSize:11,fontWeight:600,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",gap:4}}>
+      <Ban size={11} />Atšaukti
+    </button>
+  ) : (
     <button onClick={()=>setOpen(true)} style={{flex:1,padding:"9px",borderRadius:10,border:"1px solid rgba(255,150,100,0.4)",background:"rgba(255,100,50,0.1)",color:"#FF9966",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:5}}>
       <Ban size={13} />Atšaukti
     </button>
@@ -918,16 +926,18 @@ function TrainerCalendar({ bookings, clients, onClose, onOpenClient, onApprove, 
                     <PendingBookingActions booking={item.booking} clientName={clients[item.booking.client_id]?.name||"Klientas"}
                       onApprove={()=>onApprove(item.booking, clients[item.booking.client_id]?.name||"Klientas")} onDone={onReload} />
                   )}
-                  {(item.booking.status==="pending" || item.booking.status==="approved") && (
-                    <button onClick={()=>setReschedulingBooking(item.booking)} style={{width:"100%",marginTop:8,padding:"9px",borderRadius:10,border:"1px solid rgba(110,198,255,0.4)",background:"rgba(110,198,255,0.1)",color:"#6EC6FF",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:6}}>
-                      <Calendar size={12} />Perkelti į kitą laiką
-                    </button>
-                  )}
-                  {item.booking.status==="approved" && (
-                    <div style={{display:"flex",gap:8,marginTop:8}}>
-                      {item.booking.date >= today && <AdminCancelButton booking={item.booking} clientName={clients[item.booking.client_id]?.name||"Klientas"} onCancelled={onReload} />}
-                    </div>
-                  )}
+                  {/* Kompaktiški, nuosaikūs veiksmai (ne akcentas) — pagrindinis
+                      dėmesys lieka PendingBookingActions patvirtinimui. */}
+                  <div style={{display:"flex",gap:6,marginTop:8,flexWrap:"wrap"}}>
+                    {(item.booking.status==="pending" || item.booking.status==="approved") && (
+                      <button onClick={()=>setReschedulingBooking(item.booking)} style={{padding:"6px 10px",borderRadius:8,border:"1px solid rgba(110,198,255,0.25)",background:"rgba(255,255,255,0.04)",color:"rgba(110,198,255,0.85)",fontSize:11,fontWeight:600,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",gap:4}}>
+                        <Calendar size={11} />Perkelti
+                      </button>
+                    )}
+                    {item.booking.status==="approved" && item.booking.date >= today && (
+                      <AdminCancelButton booking={item.booking} clientName={clients[item.booking.client_id]?.name||"Klientas"} onCancelled={onReload} compact />
+                    )}
+                  </div>
                 </div>
               ))
             )}
