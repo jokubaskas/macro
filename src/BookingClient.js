@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { pb } from "./pb";
-import { RECURRING_DEADLINE_DOW, RECURRING_DEADLINE_TIME, isRecurringHoldActive } from "./constants";
+import { RECURRING_DEADLINE_DOW, RECURRING_DEADLINE_TIME, isRecurringHoldActive, vilniusDateTime } from "./constants";
 import { effectiveDeadline, daysUntil } from "./packageDeadline";
 import { Timer, CheckCircle, Close, Ban, ChevronLeft, Calendar, Ticket, Phone, Sparkle, AlertTriangle, MessageCircle } from "./ui/icons";
 import { ShowMoreButton } from "./ui/kit";
@@ -89,8 +89,9 @@ function CancelButton({ booking, userId, onCancelled, freeCancelsRemaining }) {
   const [saving, setSaving] = useState(false);
 
   // Tas pats skaičiavimas kaip serverio hook'e (bookings.pb.js) — tikra 24 val.
-  // riba pagal datą IR laiką, ne vien kalendorinė diena.
-  const hoursUntil = (new Date(booking.date + "T" + booking.start_time + ":00").getTime() - Date.now()) / (1000*60*60);
+  // riba pagal datą IR laiką Lietuvos laiku, ne vien kalendorinė diena ir ne
+  // pagal (galimai kitokią) įrenginio laiko juostą.
+  const hoursUntil = (vilniusDateTime(booking.date, booking.start_time).getTime() - Date.now()) / (1000*60*60);
   const isLate = hoursUntil < 24;
   const limitReached = !isLate && freeCancelsRemaining != null && freeCancelsRemaining <= 0;
   const warning = isLate

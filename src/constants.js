@@ -4,6 +4,27 @@
 export const RECURRING_DEADLINE_DOW  = 4;      // 1=Pr..7=Sk (4 = ketvirtadienis)
 export const RECURRING_DEADLINE_TIME = "23:59";
 
+// Rezervacijos data/laikas visada reiškia Lietuvos (Europe/Vilnius) laiką,
+// bet kliento įrenginio laiko juosta gali būti kitokia (pvz. keliaujant).
+// `new Date(data+"T"+laikas)` be laiko juostos nuorodos naršyklėje
+// interpretuojamas kaip ĮRENGINIO vietos laikas, tad be šios funkcijos 24 val.
+// atšaukimo įspėjimas galėtų rodyti neteisingą laiką. Atitinka tiksliai tą
+// pačią logiką, kaip serverio bookings.pb.js hook'e.
+export function vilniusDateTime(dateStr, timeStr) {
+  function lastSundayUTC(y, monthIndex) {
+    const lastDay = new Date(Date.UTC(y, monthIndex + 1, 0, 1, 0, 0));
+    const dow = lastDay.getUTCDay();
+    lastDay.setUTCDate(lastDay.getUTCDate() - dow);
+    return lastDay;
+  }
+  const approx = new Date(dateStr + "T" + timeStr + ":00Z");
+  const year = approx.getUTCFullYear();
+  const dstStart = lastSundayUTC(year, 2);  // paskutinis kovo sekmadienis, 01:00 UTC
+  const dstEnd   = lastSundayUTC(year, 9);  // paskutinis spalio sekmadienis, 01:00 UTC
+  const offset = (approx >= dstStart && approx < dstEnd) ? 3 : 2;
+  return new Date(dateStr + "T" + timeStr + ":00+" + String(offset).padStart(2, "0") + ":00");
+}
+
 // Konkrečiam treniruotės datos terminui (pvz. kito pirmadienio) apskaičiuoja
 // artimiausią praeityje esantį terminą (pvz. praėjusio ketvirtadienio 23:59).
 export function recurringDeadline(sessionDateStr) {
