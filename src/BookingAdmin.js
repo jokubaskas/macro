@@ -135,6 +135,14 @@ export function downloadIcal(booking, clientName, sessionLabel) {
   const endDt   = dt + "T" + booking.end_time.replace(":","") + "00";
   const nowDt = new Date().toISOString().replace(/[-:]/g,"").split(".")[0] + "Z";
   const sessionLine = sessionLabel ? `\\nPaketo treniruotė: ${sessionLabel.n} iš ${sessionLabel.total}` : "";
+  // RFC 5545 reikalauja DIDĖJANČIO SEQUENCE, kai tas pats UID siunčiamas
+  // pakartotinai su pakeistais duomenimis (pvz. perkėlus į kitą laiką) —
+  // be jo kai kurios kalendoriaus programėlės (tarp jų Apple) nesupranta,
+  // kad tai naujesnė versija, ir peržiūros lange toliau rodo/pasiūlo SENĄ
+  // laiką. Naudojame rezervacijos "updated" momentą (sekundėmis) — jis
+  // didėja su kiekvienu PocketBase įrašo atnaujinimu.
+  const seqSrc = booking.updated ? new Date(String(booking.updated).replace(" ","T")) : new Date();
+  const sequence = Math.floor((isNaN(seqSrc.getTime()) ? Date.now() : seqSrc.getTime()) / 1000);
   const ical = [
     "BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//CoachVilma//LT",
     "BEGIN:VEVENT",
@@ -143,6 +151,7 @@ export function downloadIcal(booking, clientName, sessionLabel) {
     // programėlė (Google/Apple/Outlook) atpažins tą patį įvykį pagal UID ir
     // atnaujins jo laiką, o ne sukurs antrą, dubliuotą įrašą.
     `UID:${booking.id}@coachvilma.app`,
+    `SEQUENCE:${sequence}`,
     `DTSTAMP:${nowDt}`,
     `DTSTART:${startDt}`,`DTEND:${endDt}`,
     `SUMMARY:Treniruotė – ${clientName} (${booking.start_time}–${booking.end_time})`,
