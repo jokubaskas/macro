@@ -717,13 +717,14 @@ function formatTimeLeft(deadline) {
   return `liko ${Math.max(1, Math.floor(ms / 60000))} min.`;
 }
 
-function TrainerCalendar({ bookings, clients, onClose, onOpenClient }) {
+function TrainerCalendar({ bookings, clients, onClose, onOpenClient, onApprove, onReload }) {
   const isDesktop = useIsDesktop();
   const [calMonth, setCalMonth] = useState({ y: new Date().getFullYear(), m: new Date().getMonth() });
   const [selectedDate, setSelectedDate] = useState(null);
   const [schedule, setSchedule] = useState([]);
   const [exceptions, setExceptions] = useState([]);
   const [recurringSlots, setRecurringSlots] = useState([]);
+  const [reschedulingBooking, setReschedulingBooking] = useState(null);
   const today = todayStr();
 
   useEffect(() => {
@@ -871,26 +872,51 @@ function TrainerCalendar({ bookings, clients, onClose, onOpenClient }) {
                   <span style={{fontSize:12,fontWeight:700,color:"#C4B8FF",display:"flex",alignItems:"center",gap:4,flexShrink:0}}><Timer size={12} />{item.start}–{item.end}</span>
                 </div>
               ) : (
-                <div key={item.booking.id} style={{background: item.booking.status==="pending" ? "rgba(255,200,0,0.08)" : "rgba(255,255,255,0.08)", border: item.booking.status==="pending" ? "1px solid rgba(255,200,0,0.25)" : "none", borderRadius:12, padding:"10px 14px",marginBottom:8,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                  <div>
-                    {clients[item.booking.client_id] && onOpenClient ? (
-                      <button onClick={()=>onOpenClient(clients[item.booking.client_id])} style={{background:"none",border:"none",padding:0,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",gap:4,margin:"0 0 2px"}}>
-                        <span style={{fontSize:13,fontWeight:700,color:"#89CFF0",textDecoration:"underline"}}>{clients[item.booking.client_id].name}</span>
-                        <ChevronRight size={10} color="#89CFF0" />
-                      </button>
-                    ) : (
-                      <p style={{fontSize:13,fontWeight:700,color:"#fff",margin:"0 0 2px"}}>{clients[item.booking.client_id]?.name||"Nežinomas"}</p>
-                    )}
-                    {item.booking.status==="pending" && <p style={{fontSize:10,fontWeight:700,color:"#FFD700",margin:"0 0 2px"}}>Laukia patvirtinimo</p>}
-                    {item.booking.notes && <p style={{fontSize:11,color:"rgba(255,255,255,0.4)",margin:0,fontStyle:"italic"}}>"{item.booking.notes}"</p>}
+                <div key={item.booking.id} style={{background: item.booking.status==="pending" ? "rgba(255,200,0,0.08)" : "rgba(255,255,255,0.08)", border: item.booking.status==="pending" ? "1px solid rgba(255,200,0,0.25)" : "none", borderRadius:12, padding:"10px 14px",marginBottom:8}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                    <div>
+                      {clients[item.booking.client_id] && onOpenClient ? (
+                        <button onClick={()=>onOpenClient(clients[item.booking.client_id])} style={{background:"none",border:"none",padding:0,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",gap:4,margin:"0 0 2px"}}>
+                          <span style={{fontSize:13,fontWeight:700,color:"#89CFF0",textDecoration:"underline"}}>{clients[item.booking.client_id].name}</span>
+                          <ChevronRight size={10} color="#89CFF0" />
+                        </button>
+                      ) : (
+                        <p style={{fontSize:13,fontWeight:700,color:"#fff",margin:"0 0 2px"}}>{clients[item.booking.client_id]?.name||"Nežinomas"}</p>
+                      )}
+                      {item.booking.status==="pending" && <p style={{fontSize:10,fontWeight:700,color:"#FFD700",margin:"0 0 2px"}}>Laukia patvirtinimo</p>}
+                      {item.booking.notes && <p style={{fontSize:11,color:"rgba(255,255,255,0.4)",margin:0,fontStyle:"italic"}}>"{item.booking.notes}"</p>}
+                    </div>
+                    <span style={{fontSize:12,fontWeight:700,color:"#7FFFB0",display:"flex",alignItems:"center",gap:4,flexShrink:0}}><Timer size={12} />{item.start}–{item.end}</span>
                   </div>
-                  <span style={{fontSize:12,fontWeight:700,color:"#7FFFB0",display:"flex",alignItems:"center",gap:4,flexShrink:0}}><Timer size={12} />{item.start}–{item.end}</span>
+                  {item.booking.status==="pending" && (
+                    <PendingBookingActions booking={item.booking} clientName={clients[item.booking.client_id]?.name||"Klientas"}
+                      onApprove={()=>onApprove(item.booking, clients[item.booking.client_id]?.name||"Klientas")} onDone={onReload} />
+                  )}
+                  {(item.booking.status==="pending" || item.booking.status==="approved") && (
+                    <button onClick={()=>setReschedulingBooking(item.booking)} style={{width:"100%",marginTop:8,padding:"9px",borderRadius:10,border:"1px solid rgba(110,198,255,0.4)",background:"rgba(110,198,255,0.1)",color:"#6EC6FF",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:6}}>
+                      <Calendar size={12} />Perkelti į kitą laiką
+                    </button>
+                  )}
+                  {item.booking.status==="approved" && (
+                    <div style={{display:"flex",gap:8,marginTop:8}}>
+                      {item.booking.date >= today && <AdminCancelButton booking={item.booking} clientName={clients[item.booking.client_id]?.name||"Klientas"} onCancelled={onReload} />}
+                    </div>
+                  )}
                 </div>
               ))
             )}
           </div>
         )}
       </div>
+
+      {reschedulingBooking && (
+        <RescheduleModal
+          booking={reschedulingBooking}
+          clientName={clients[reschedulingBooking.client_id]?.name || "Klientas"}
+          onClose={() => setReschedulingBooking(null)}
+          onRescheduled={() => { setReschedulingBooking(null); onReload(); }}
+        />
+      )}
     </div>
   );
 }
@@ -1030,7 +1056,7 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
 
   if (view === "schedule") return <ScheduleSettings onClose={()=>setView("list")} />;
   if (view === "recurring") return <RecurringSlotsSettings onClose={()=>setView("list")} />;
-  if (view === "calendar") return <TrainerCalendar bookings={bookings} clients={clients} onClose={()=>setView("list")} onOpenClient={onOpenClient} />;
+  if (view === "calendar") return <TrainerCalendar bookings={bookings} clients={clients} onClose={()=>setView("list")} onOpenClient={onOpenClient} onApprove={handleApprove} onReload={load} />;
 
   const today = todayStr();
   const statusFiltered = bookings.filter(b => filter==="all" || b.status===filter);
