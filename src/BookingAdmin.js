@@ -1179,7 +1179,11 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
                       <Phone size={13} />Įtraukti į kalendorių
                     </button>
                   )}
-                  <AdminCancelButton booking={b} clientName={client?.name||"Klientas"} onCancelled={load} />
+                  {/* "Atšaukti" tik būsimoms rezervacijoms — praeities (jau
+                      įvykusios) treniruotės atšaukimas per credits.pb.js
+                      hook'ą grąžintų kreditą už treniruotę, kuri realiai
+                      jau įvyko. */}
+                  {b.date >= today && <AdminCancelButton booking={b} clientName={client?.name||"Klientas"} onCancelled={load} />}
                 </div>
               )}
               {(b.status==="pending" || b.status==="approved") && (
@@ -1187,7 +1191,7 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
                   <Calendar size={12} />Perkelti į kitą laiką
                 </button>
               )}
-              {b.date < today && (
+              {b.date < today && !isProtectedForCredits(b) && (
                 <button onClick={()=>handleDelete(b.id)} style={{width:"100%",marginTop:8,padding:"8px",borderRadius:10,border:"1px solid rgba(255,255,255,0.15)",background:"rgba(255,255,255,0.04)",color:"rgba(255,255,255,0.45)",fontSize:11,fontWeight:600,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:5}}>
                   <Trash size={11} />Ištrinti įrašą
                 </button>

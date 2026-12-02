@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { pb } from "./pb";
 import { computeBaseValidUntil, effectiveDeadline, fetchAllDayVacations, daysUntil } from "./packageDeadline";
-import { ChevronLeft, ChevronRight, Ticket, Close, Check, Calendar, AlertTriangle, Refresh } from "./ui/icons";
+import { ChevronLeft, ChevronRight, Ticket, Close, Check, Calendar, AlertTriangle, Refresh, Eye } from "./ui/icons";
 import { SearchInput, ShowMoreButton, Skeleton } from "./ui/kit";
 import { useIsDesktop } from "./ui/responsive";
 import { usePullToRefresh, haptic } from "./ui/pullToRefresh";
@@ -17,6 +17,54 @@ function ProgressRing({ pct, c1, size = 34 }) {
           strokeDasharray={C} strokeDashoffset={C - dash}
           style={{ transition:"stroke-dashoffset 0.7s cubic-bezier(.23,1,.32,1)" }} />
       </svg>
+    </div>
+  );
+}
+
+const BOOKING_STATUS_LABELS = { pending:"Laukia", approved:"Patvirtinta", rejected:"Atmesta", cancelled:"Atšaukta" };
+
+// Rodo TIKSLIAI kurios rezervacijos šiuo metu skaičiuojamos kaip "sunaudotas
+// kreditas" (serverio credits.pb.js hook'o logika) — kad trenerė galėtų
+// pati akimis sulyginti su savo kalendoriumi ir pastebėti, jei kažkas trūksta
+// (pvz. ištrinta ar netyčia atšaukta jau įvykusi treniruotė).
+function PackageAudit({ clientId, packageIds }) {
+  const [bookings, setBookings] = useState(null); // null = neatidaryta
+  const [loading, setLoading] = useState(false);
+
+  function load() {
+    setLoading(true);
+    const pkgFilter = packageIds.map(id => `package_id="${id}"`).join(" || ");
+    pb.collection("bookings").getFullList({
+      filter: `client_id="${clientId}" && (${pkgFilter})`, sort:"-date", requestKey:null,
+    }).then(setBookings).catch(()=>setBookings([])).finally(()=>setLoading(false));
+  }
+
+  if (bookings === null) {
+    return (
+      <button onClick={load} disabled={loading} style={{ width:"100%", marginTop:8, padding:"7px", borderRadius:8, border:"1px dashed rgba(255,255,255,0.2)", background:"transparent", color:"rgba(255,255,255,0.5)", fontSize:11, fontWeight:600, cursor:"pointer", fontFamily:"inherit", display:"flex", alignItems:"center", justifyContent:"center", gap:5 }}>
+        <Eye size={11} />{loading ? "Kraunama..." : "Peržiūrėti įskaičiuotas rezervacijas"}
+      </button>
+    );
+  }
+
+  const countedIds = new Set(bookings.filter(b => b.status==="approved" || b.status==="pending" || (b.status==="cancelled" && !b.credit_returned)).map(b=>b.id));
+
+  return (
+    <div style={{ marginTop:8, background:"rgba(0,0,0,0.2)", borderRadius:10, padding:"8px 10px" }}>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6 }}>
+        <p style={{ fontSize:10, fontWeight:700, color:"rgba(255,255,255,0.5)", margin:0 }}>Skaičiuojama: {countedIds.size} iš {bookings.length} rezervacijų(-os)</p>
+        <button onClick={()=>setBookings(null)} style={{ background:"none", border:"none", color:"rgba(255,255,255,0.4)", cursor:"pointer", padding:0 }}><Close size={11} /></button>
+      </div>
+      {bookings.length === 0 ? (
+        <p style={{ fontSize:11, color:"rgba(255,255,255,0.4)", margin:0 }}>Su šiuo paketu nerasta nė vienos rezervacijos.</p>
+      ) : bookings.map(b => (
+        <div key={b.id} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"4px 0", borderTop:"1px solid rgba(255,255,255,0.06)" }}>
+          <span style={{ fontSize:11, color:"#fff" }}>{b.date} {b.start_time}</span>
+          <span style={{ fontSize:10, fontWeight:700, color: countedIds.has(b.id) ? "#7FFFB0" : "rgba(255,255,255,0.35)" }}>
+            {BOOKING_STATUS_LABELS[b.status] || b.status}{countedIds.has(b.id) ? "" : " · neskaičiuojama"}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -86,10 +134,11 @@ export default function PackageAdmin({ onClose, onOpenClient }) {
   const approvedByClient = useMemo(() => {
     const map = {};
     approved.forEach(p => {
-      if (!map[p.client_id]) map[p.client_id] = { client_id:p.client_id, credits_total:0, credits_used:0, count:0, nearestDeadline:null };
+      if (!map[p.client_id]) map[p.client_id] = { client_id:p.client_id, credits_total:0, credits_used:0, count:0, nearestDeadline:null, packageIds:[] };
       map[p.client_id].credits_total += (p.credits_total||0);
       map[p.client_id].credits_used  += (p.credits_used||0);
       map[p.client_id].count += 1;
+      map[p.client_id].packageIds.push(p.id);
       const deadline = effectiveDeadline(p, vacations);
       if (deadline && (!map[p.client_id].nearestDeadline || deadline < map[p.client_id].nearestDeadline)) {
         map[p.client_id].nearestDeadline = deadline;
@@ -209,6 +258,7 @@ export default function PackageAdmin({ onClose, onOpenClient }) {
                     : `Galioja iki ${item.nearestDeadline} (liko ${days} d.)`}
                 </p>
               )}
+              <PackageAudit clientId={item.client_id} packageIds={item.packageIds} />
             </div>
           );
         })}
