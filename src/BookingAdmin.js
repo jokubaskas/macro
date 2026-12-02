@@ -154,7 +154,15 @@ export function downloadIcal(booking, clientName, sessionLabel) {
   ].join("\r\n");
   const blob = new Blob([ical], { type:"text/calendar" });
   const url  = URL.createObjectURL(blob);
-  const a    = document.createElement("a"); a.href=url; a.download=`treniruote-${clientName.replace(/\s/g,"-")}.ics`; a.click();
+  const a    = document.createElement("a"); a.href=url;
+  // Unikalus failo PAVADINIMAS kaskart (UID viduje lieka tas pats, kad
+  // kalendoriaus programėlė atpažintų tą patį įvykį) — be to, perkėlus
+  // rezervaciją į kitą laiką, telefonas (ypač iOS) kartais parodydavo
+  // PODĖLYJE išlikusią seną .ics versiją, nes failo pavadinimas sutapdavo
+  // su anksčiau atsisiųstu (ta pati clientName), tad atrodydavo, kad
+  // laikas "nepasikeitė", nors viduje jis buvo teisingas.
+  a.download = `treniruote-${clientName.replace(/\s/g,"-")}-${Date.now()}.ics`;
+  a.click();
   URL.revokeObjectURL(url);
 }
 
