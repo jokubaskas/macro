@@ -910,7 +910,7 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
   const [reschedulingBooking, setReschedulingBooking] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingOne, setDeletingOne] = useState(false);
-  const [confirmDeleteAllPast, setConfirmDeleteAllPast] = useState(null); // {toDelete, protectedCount} | null
+  const [confirmDeleteAllPast, setConfirmDeleteAllPast] = useState(null); // {toDelete} | null
   const [deletingAllPast, setDeletingAllPast] = useState(false);
 
   const load = useCallback(async () => {
@@ -921,7 +921,10 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
     ]);
     const clientMap = {};
     cl.forEach(c => { clientMap[c.id] = c; });
-    setBookings(bk);
+    // Archyvuoti įrašai (žr. handleDelete/handleDeleteAllPast žemiau) iš DB
+    // niekada nebetrinami — tik pažymimi — tad čia tiesiog paslepiame juos
+    // nuo sąrašų, lygiai taip, kaip anksčiau juos pašalindavo tikras trynimas.
+    setBookings(bk.filter(b => !b.archived));
     setClients(clientMap);
     setLoading(false);
   }, []);
@@ -982,9 +985,15 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
 
   function handleDelete(id) { setConfirmDeleteId(id); }
 
+  // NIEKADA tikrai neištrina iš duomenų bazės (archyvuoja) — kitaip
+  // training_packages.credits_used (kurį credits.pb.js serveryje skaičiuoja
+  // nuo esamų bookings įrašų) tyliai "susimažintų", nors treniruotė realiai
+  // įvyko, ir nebebūtų kaip to atsekti. Archyvuotas įrašas lieka DB, tiesiog
+  // paslėptas nuo sąrašų (žr. load() aukščiau) ir toliau teisingai
+  // skaičiuojamas kreditų apskaitoje.
   async function confirmDeleteOne() {
     setDeletingOne(true);
-    await pb.collection("bookings").delete(confirmDeleteId).catch(()=>{});
+    await pb.collection("bookings").update(confirmDeleteId, { archived: true }).catch(()=>{});
     setBookings(prev => prev.filter(b => b.id !== confirmDeleteId));
     setDeletingOne(false);
     setConfirmDeleteId(null);
@@ -995,33 +1004,14 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
     setReschedulingBooking(null);
   }
 
-  // Šio mėnesio atšaukimas su grąžintu kreditu skaičiuojamas "liko N nemokamų
-  // atšaukimų" ribai (žr. BookingClient.js ir serverio pb_hooks) tiesiog
-  // peržiūrint esamus bookings įrašus — jei tokį įrašą ištrintume, klientas
-  // netikėtai "atgautų" tą nemokamą atšaukimą. Todėl masinis trynimas šių
-  // konkrečių (ir tik šių) įrašų NELIEČIA, net jei jų data jau praeityje.
-  function isProtectedCancellation(b) {
-    if (!(b.status === "cancelled" && b.cancelled_by === "client" && b.credit_returned === true)) return false;
-    const monthPrefix = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
-    return (b.updated || "").slice(0, 7) === monthPrefix;
-  }
-
-  // Serverio credits.pb.js hook'as kiekvieną kartą IŠ NAUJO skaičiuoja
-  // training_packages.credits_used nuo esamų (approved/pending) bookings
-  // įrašų su tuo package_id — t.y. šie įrašai dabar yra VIENINTELIS
-  // kreditų sunaudojimo įrodymas. Jei juos ištrintume, klientas tyliai
-  // "atgautų" tą kreditą, nors treniruotė realiai įvyko. Todėl masinis
-  // trynimas jų NELIEČIA, net jei data jau praeityje.
-  function isProtectedForCredits(b) {
-    return !!b.package_id && (b.status === "approved" || b.status === "pending");
-  }
-
+  // Archyvavimas (ne tikras trynimas) niekada neišima įrašo iš DB, tad
+  // ankstesnės "ar šis įrašas saugus trinti" apsaugos (dėl kreditų
+  // apskaitos ar mėnesio nemokamų atšaukimų limito) nebereikalingos —
+  // galima archyvuoti VISAS praeities rezervacijas be išskirčių.
   function handleDeleteAllPast() {
-    const allPast = bookings.filter(b => b.date < today);
-    const toDelete = allPast.filter(b => !isProtectedCancellation(b) && !isProtectedForCredits(b));
-    const protectedCount = allPast.length - toDelete.length;
+    const toDelete = bookings.filter(b => b.date < today);
     if (toDelete.length === 0) return;
-    setConfirmDeleteAllPast({ toDelete, protectedCount });
+    setConfirmDeleteAllPast({ toDelete });
   }
 
   async function confirmDeleteAllPastRun() {
@@ -1029,11 +1019,11 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
     setDeletingAllPast(true);
     setActionError("");
     // Skirtingas requestKey kiekvienam — ta pati priežastis kaip aukščiau.
-    const results = await Promise.all(toDelete.map(b => pb.collection("bookings").delete(b.id, { requestKey: `del-booking-${b.id}` }).then(() => b.id).catch(() => null)));
+    const results = await Promise.all(toDelete.map(b => pb.collection("bookings").update(b.id, { archived: true }, { requestKey: `archive-booking-${b.id}` }).then(() => b.id).catch(() => null)));
     const okIds = new Set(results.filter(Boolean));
     setBookings(prev => prev.filter(b => !okIds.has(b.id)));
     const failedCount = toDelete.length - okIds.size;
-    if (failedCount > 0) setActionError(`${failedCount} rezervacijos(-ų) nepavyko ištrinti — bandykite dar kartą.`);
+    if (failedCount > 0) setActionError(`${failedCount} rezervacijos(-ų) nepavyko archyvuoti — bandykite dar kartą.`);
     setDeletingAllPast(false);
     setConfirmDeleteAllPast(null);
   }
@@ -1071,13 +1061,13 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
       )}
 
       {confirmDeleteId && (
-        <ConfirmModal title="Ištrinti rezervacijos įrašą?" message="Šis veiksmas negrįžtamas."
+        <ConfirmModal title="Archyvuoti rezervacijos įrašą?"
+          message="Įrašas nebesirodys sąrašuose, bet NEBUS ištrintas iš duomenų bazės — kreditų apskaita ir audito istorija (PackageAdmin → Peržiūrėti įskaičiuotas rezervacijas) išliks tikslūs."
           confirming={deletingOne} onConfirm={confirmDeleteOne} onClose={() => setConfirmDeleteId(null)} />
       )}
       {confirmDeleteAllPast && (
-        <ConfirmModal title="Ištrinti praeities rezervacijas?"
-          message={`Ištrinti ${confirmDeleteAllPast.toDelete.length} praeities rezervacijos(-ų) įrašą(-us) visam laikui?`
-            + (confirmDeleteAllPast.protectedCount > 0 ? `\n\n${confirmDeleteAllPast.protectedCount} įrašas(-ai) nebus ištrinta(-i) — tai arba šio mėnesio atšaukimai su grąžintu kreditu (saugomi nemokamų atšaukimų skaičiui), arba patvirtintos/laukiančios rezervacijos su priskirtu paketu (saugomos, kad nepasikeistų paketo "liko treniruočių" skaičius).` : "")}
+        <ConfirmModal title="Archyvuoti praeities rezervacijas?"
+          message={`Archyvuoti ${confirmDeleteAllPast.toDelete.length} praeities rezervacijos(-ų) įrašą(-us)? Jie nebesirodys sąrašuose, bet NEBUS ištrinti iš duomenų bazės — kreditų apskaita ir audito istorija (PackageAdmin → Peržiūrėti įskaičiuotas rezervacijas) išliks tikslūs.`}
           confirming={deletingAllPast} onConfirm={confirmDeleteAllPastRun} onClose={() => setConfirmDeleteAllPast(null)} />
       )}
 
@@ -1119,7 +1109,7 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
 
         {showPast && bookings.some(b => b.date < today) && (
           <button onClick={handleDeleteAllPast} style={{width:"100%",padding:"9px",marginBottom:12,borderRadius:12,border:"1px solid rgba(255,100,100,0.3)",background:"rgba(255,100,100,0.08)",color:"#FF8888",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:6}}>
-            <Trash size={12} />Ištrinti visas praeities rezervacijas
+            <Trash size={12} />Archyvuoti visas praeities rezervacijas
           </button>
         )}
 
@@ -1191,9 +1181,9 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
                   <Calendar size={12} />Perkelti į kitą laiką
                 </button>
               )}
-              {b.date < today && !isProtectedForCredits(b) && (
+              {b.date < today && (
                 <button onClick={()=>handleDelete(b.id)} style={{width:"100%",marginTop:8,padding:"8px",borderRadius:10,border:"1px solid rgba(255,255,255,0.15)",background:"rgba(255,255,255,0.04)",color:"rgba(255,255,255,0.45)",fontSize:11,fontWeight:600,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",justifyContent:"center",gap:5}}>
-                  <Trash size={11} />Ištrinti įrašą
+                  <Trash size={11} />Archyvuoti įrašą
                 </button>
               )}
             </div>
