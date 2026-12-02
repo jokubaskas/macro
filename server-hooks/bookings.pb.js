@@ -1,31 +1,3 @@
-// Serveris veikia UTC laiku, bet visi bookings.date/start_time reiškia
-// LIETUVOS (Europe/Vilnius) laiką — paprastas `new Date(date+"T"+start+":00")`
-// (be laiko juostos) JS interpretuoja kaip SERVERIO (UTC) laiką, kas sukuria
-// sistemingą ~2-3 val. paklaidą (treniruotė "atrodo" vėlesnė, nei realiai
-// yra), ir dėl to 24 val. atšaukimo riba kartais klaidingai praleidžia per
-// anksti (arba per vėlai) atšauktas rezervacijas. Ši funkcija nustato
-// teisingą ES vasaros/žiemos laiko poslinkį (+3 vasarą nuo paskutinio kovo
-// sekmadienio, +2 žiemą nuo paskutinio spalio sekmadienio) ir sukuria TIKSLŲ
-// UTC momentą, atitinkantį realų Lietuvos laiką.
-function vilniusOffsetHours(approxUtcDate) {
-  const year = approxUtcDate.getUTCFullYear();
-  function lastSundayUTC(y, monthIndex) {
-    const lastDay = new Date(Date.UTC(y, monthIndex + 1, 0, 1, 0, 0));
-    const dow = lastDay.getUTCDay();
-    lastDay.setUTCDate(lastDay.getUTCDate() - dow);
-    return lastDay;
-  }
-  const dstStart = lastSundayUTC(year, 2);  // paskutinis kovo sekmadienis, 01:00 UTC
-  const dstEnd   = lastSundayUTC(year, 9);  // paskutinis spalio sekmadienis, 01:00 UTC
-  return (approxUtcDate >= dstStart && approxUtcDate < dstEnd) ? 3 : 2;
-}
-function vilniusDateTime(dateStr, timeStr) {
-  const approx = new Date(dateStr + "T" + timeStr + ":00Z");
-  const offset = vilniusOffsetHours(approx);
-  const oh = String(offset).padStart(2, "0");
-  return new Date(dateStr + "T" + timeStr + ":00+" + oh + ":00");
-}
-
 onRecordAfterCreateSuccess((e) => {
   const record = e.record;
   const status = record.get("status");
@@ -104,9 +76,24 @@ onRecordUpdateRequest((e) => {
     if (origStatus === "cancelled") { e.next(); return; } // jau buvo atšaukta anksčiau — nekartoti
 
     // Deklaruota čia, ne failo lygyje — PocketBase JSVM ne visada patikimai
-    // išlaiko closure prieigą prie failo lygio const kintamųjų (žr. DAY_NAMES_LT
-    // pastabą žemiau faile, kur tai jau buvo pastebėta anksčiau).
+    // išlaiko closure prieigą prie failo lygio const kintamųjų/funkcijų (žr.
+    // DAY_NAMES_LT pastabą žemiau faile, kur tai jau buvo pastebėta anksčiau
+    // — ir tiksliai ta pati priežastis, kodėl vilniusDateTime() čia apibrėžta
+    // IŠ NAUJO kiekviename callback'e, o ne bendrai faile lygyje).
     var MONTHLY_FREE_CANCEL_LIMIT = 3;
+    function vilniusDateTime(dateStr, timeStr) {
+      function lastSundayUTC(y, monthIndex) {
+        const lastDay = new Date(Date.UTC(y, monthIndex + 1, 0, 1, 0, 0));
+        const dow = lastDay.getUTCDay();
+        lastDay.setUTCDate(lastDay.getUTCDate() - dow);
+        return lastDay;
+      }
+      const approx = new Date(dateStr + "T" + timeStr + ":00Z");
+      const dstStart = lastSundayUTC(approx.getUTCFullYear(), 2);  // paskutinis kovo sekmadienis, 01:00 UTC
+      const dstEnd   = lastSundayUTC(approx.getUTCFullYear(), 9);  // paskutinis spalio sekmadienis, 01:00 UTC
+      const offset = (approx >= dstStart && approx < dstEnd) ? 3 : 2;
+      return new Date(dateStr + "T" + timeStr + ":00+" + String(offset).padStart(2, "0") + ":00");
+    }
 
     const cancelledBy = record.get("cancelled_by");
     const date = record.get("date");
@@ -256,7 +243,19 @@ onRecordAfterUpdateSuccess((e) => {
     const creditReturned = status === "cancelled" ? !!record.get("credit_returned") : false;
     var limitExceeded = false;
     if (status === "cancelled" && cancelledBy === "client" && !creditReturned && record.get("package_id")) {
-      const trainingDt2 = vilniusDateTime(date, start);
+      // Vietinė funkcijos kopija (ne faile lygyje) — ta pati priežastis, kaip
+      // paaiškinta prie pirmo vilniusDateTime() panaudojimo šiame faile.
+      function lastSundayUTC2(y, monthIndex) {
+        const lastDay = new Date(Date.UTC(y, monthIndex + 1, 0, 1, 0, 0));
+        const dow = lastDay.getUTCDay();
+        lastDay.setUTCDate(lastDay.getUTCDate() - dow);
+        return lastDay;
+      }
+      const approx2 = new Date(date + "T" + start + ":00Z");
+      const dstStart2 = lastSundayUTC2(approx2.getUTCFullYear(), 2);
+      const dstEnd2   = lastSundayUTC2(approx2.getUTCFullYear(), 9);
+      const offset2 = (approx2 >= dstStart2 && approx2 < dstEnd2) ? 3 : 2;
+      const trainingDt2 = new Date(date + "T" + start + ":00+" + String(offset2).padStart(2, "0") + ":00");
       const hoursUntil2 = (trainingDt2.getTime() - Date.now()) / (1000 * 60 * 60);
       // Jei kreditas negrąžintas, bet laiko iki treniruotės vis tiek >=24 val.,
       // vienintelė galima priežastis — mėnesio nemokamų atšaukimų limitas.
