@@ -1006,9 +1006,19 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
     return (b.updated || "").slice(0, 7) === monthPrefix;
   }
 
+  // Serverio credits.pb.js hook'as kiekvieną kartą IŠ NAUJO skaičiuoja
+  // training_packages.credits_used nuo esamų (approved/pending) bookings
+  // įrašų su tuo package_id — t.y. šie įrašai dabar yra VIENINTELIS
+  // kreditų sunaudojimo įrodymas. Jei juos ištrintume, klientas tyliai
+  // "atgautų" tą kreditą, nors treniruotė realiai įvyko. Todėl masinis
+  // trynimas jų NELIEČIA, net jei data jau praeityje.
+  function isProtectedForCredits(b) {
+    return !!b.package_id && (b.status === "approved" || b.status === "pending");
+  }
+
   function handleDeleteAllPast() {
     const allPast = bookings.filter(b => b.date < today);
-    const toDelete = allPast.filter(b => !isProtectedCancellation(b));
+    const toDelete = allPast.filter(b => !isProtectedCancellation(b) && !isProtectedForCredits(b));
     const protectedCount = allPast.length - toDelete.length;
     if (toDelete.length === 0) return;
     setConfirmDeleteAllPast({ toDelete, protectedCount });
@@ -1067,7 +1077,7 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
       {confirmDeleteAllPast && (
         <ConfirmModal title="Ištrinti praeities rezervacijas?"
           message={`Ištrinti ${confirmDeleteAllPast.toDelete.length} praeities rezervacijos(-ų) įrašą(-us) visam laikui?`
-            + (confirmDeleteAllPast.protectedCount > 0 ? `\n\n${confirmDeleteAllPast.protectedCount} šio mėnesio atšaukimo(-ų) su grąžintu kreditu nebus ištrinta(-i) — jie saugomi, kad nesusigadintų šio mėnesio nemokamų atšaukimų skaičius.` : "")}
+            + (confirmDeleteAllPast.protectedCount > 0 ? `\n\n${confirmDeleteAllPast.protectedCount} įrašas(-ai) nebus ištrinta(-i) — tai arba šio mėnesio atšaukimai su grąžintu kreditu (saugomi nemokamų atšaukimų skaičiui), arba patvirtintos/laukiančios rezervacijos su priskirtu paketu (saugomos, kad nepasikeistų paketo "liko treniruočių" skaičius).` : "")}
           confirming={deletingAllPast} onConfirm={confirmDeleteAllPastRun} onClose={() => setConfirmDeleteAllPast(null)} />
       )}
 
