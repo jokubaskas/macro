@@ -23,3 +23,36 @@ onRecordUpdateRequest((e) => {
   }
   e.next();
 }, "training_packages");
+
+// Apsaugos tinklas: bookings.pb.js po kiekvieno atšaukimo "pajudina" susijusį
+// training_packages įrašą, kad aukščiau esantis hook'as persiskaičiuotų — bet
+// praktiniu testavimu pastebėta, kad šis iškart po rezervacijos atnaujinimo
+// paleistas persiskaičiavimas kartais pamato dar NEVISIŠKAI "matomą" (stale)
+// bookings vaizdą (subtilus PocketBase vidinis laiko/matomumo niuansas tarp
+// susijusių įrašų atnaujinimų tos pačios užklausos metu) ir apskaičiuoja
+// neteisingą (per didelę) credits_used reikšmę. Užuot bandžius tiksliai
+// derinti tą vidinę laiko seką, čia tiesiog kas 2 minutes perskaičiuojami
+// VISI aktyvūs paketai nuo nulio ir ištaisomas bet koks neatitikimas — saugus
+// "savaime pasitaisantis" mechanizmas, nepriklausomai nuo priežasties.
+cronAdd("creditsResync", "*/2 * * * *", () => {
+  let packages;
+  try {
+    packages = $app.findRecordsByFilter("training_packages", "status = 'approved'", "", 0, 0);
+  } catch (err) { console.error("creditsResync: filtro klaida:", err); return; }
+  if (!packages) return;
+
+  for (const pkg of packages) {
+    try {
+      const linked = $app.findRecordsByFilter(
+        "bookings",
+        `package_id = "${pkg.id}" && (status = "approved" || status = "pending" || (status = "cancelled" && credit_returned != true))`,
+        "", 0, 0
+      );
+      const correct = linked.length;
+      if ((parseInt(pkg.get("credits_used")) || 0) !== correct) {
+        pkg.set("credits_used", correct);
+        $app.save(pkg);
+      }
+    } catch (err) { console.error("creditsResync: klaida paketui", pkg.id, err); }
+  }
+});
