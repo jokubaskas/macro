@@ -103,11 +103,38 @@ function AdminCancelButton({ booking, clientName, onCancelled, compact }) {
   );
 }
 
-export function downloadIcal(booking, clientName) {
+// Apskaičiuoja "kelinta treniruotė iš N", remiantis TA PAČIA skaičiavimo
+// logika, kaip credits.pb.js serverio hook'as (status=approved/pending,
+// arba cancelled BE grąžinto kredito), surikiavus chronologiškai pagal
+// datą+laiką. Jei ankstesnė šio paketo sesija buvo atšaukta SU grąžintu
+// kreditu, ji neužima numerio — sekanti rezervacija natūraliai "paveldi"
+// tą patį laisvą numerį, lygiai taip pat, kaip ir patys kreditai.
+async function computeSessionLabel(booking) {
+  if (!booking.package_id) return null;
+  try {
+    const [siblings, pkg] = await Promise.all([
+      pb.collection("bookings").getFullList({ filter:`package_id="${booking.package_id}"`, requestKey:null }).catch(()=>[]),
+      pb.collection("training_packages").getOne(booking.package_id).catch(()=>null),
+    ]);
+    if (!pkg) return null;
+    const counted = siblings.filter(b =>
+      b.id === booking.id ||
+      b.status === "approved" || b.status === "pending" ||
+      (b.status === "cancelled" && !b.credit_returned)
+    );
+    counted.sort((a,b) => (a.date+a.start_time).localeCompare(b.date+b.start_time));
+    const idx = counted.findIndex(b => b.id === booking.id);
+    if (idx === -1) return null;
+    return { n: idx+1, total: pkg.credits_total };
+  } catch { return null; }
+}
+
+export function downloadIcal(booking, clientName, sessionLabel) {
   const dt = booking.date.replace(/-/g,"");
   const startDt = dt + "T" + booking.start_time.replace(":","") + "00";
   const endDt   = dt + "T" + booking.end_time.replace(":","") + "00";
   const nowDt = new Date().toISOString().replace(/[-:]/g,"").split(".")[0] + "Z";
+  const sessionLine = sessionLabel ? `\\nPaketo treniruotė: ${sessionLabel.n} iš ${sessionLabel.total}` : "";
   const ical = [
     "BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//CoachVilma//LT",
     "BEGIN:VEVENT",
@@ -121,7 +148,7 @@ export function downloadIcal(booking, clientName) {
     `SUMMARY:Treniruotė – ${clientName} (${booking.start_time}–${booking.end_time})`,
     `LOCATION:Gym+ Dariaus ir Girėno g. 2\\, Vilnius\\, 02158 Vilniaus m. sav.`,
     `GEO:54.668750;25.279780`,
-    `DESCRIPTION:Klientas: ${clientName}\\nLaikas: ${booking.start_time}–${booking.end_time}${booking.notes ? "\\nKomentaras: " + booking.notes : ""}\\nVieta: Gym+ Dariaus ir Girėno g. 2\\, Vilnius`,
+    `DESCRIPTION:Klientas: ${clientName}\\nLaikas: ${booking.start_time}–${booking.end_time}${sessionLine}${booking.notes ? "\\nKomentaras: " + booking.notes : ""}\\nVieta: Gym+ Dariaus ir Girėno g. 2\\, Vilnius`,
     `STATUS:CONFIRMED`,
     "END:VEVENT","END:VCALENDAR"
   ].join("\r\n");
@@ -1008,7 +1035,8 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
     const ok = await pb.collection("bookings").update(booking.id, { status:"approved", added_to_calendar:true }).then(()=>true).catch(()=>false);
     if (ok) {
       setBookings(prev => prev.map(b => b.id===booking.id ? {...b,status:"approved",added_to_calendar:true} : b));
-      downloadIcal(booking, clientName);
+      const sessionLabel = await computeSessionLabel({ ...booking, status:"approved" });
+      downloadIcal(booking, clientName, sessionLabel);
     } else {
       setActionError("Nepavyko patvirtinti rezervacijos — patikrinkite interneto ryšį arba PocketBase teises ir bandykite dar kartą.");
     }
@@ -1023,7 +1051,8 @@ export default function BookingAdmin({ onClose, onOpenClient }) {
     const ok = await pb.collection("bookings").update(booking.id, { added_to_calendar:true }).then(()=>true).catch(()=>false);
     if (ok) {
       setBookings(prev => prev.map(b => b.id===booking.id ? {...b,added_to_calendar:true} : b));
-      downloadIcal(booking, clientName);
+      const sessionLabel = await computeSessionLabel(booking);
+      downloadIcal(booking, clientName, sessionLabel);
     } else {
       setActionError("Nepavyko pažymėti kaip pridėtos — patikrinkite interneto ryšį ir bandykite dar kartą.");
     }
